@@ -67,6 +67,7 @@
         <div class="topbar-actions">
           <button type="button" class="btn btn-income topbar-quick" data-action="quick-add" data-type="income" aria-label="Быстро добавить доход" title="Добавить доход"><i data-icon="plus"></i><span class="hide-sm">Доход</span></button>
           <button type="button" class="btn btn-expense topbar-quick" data-action="quick-add" data-type="expense" aria-label="Быстро добавить расход" title="Добавить расход"><i data-icon="minus"></i><span class="hide-sm">Расход</span></button>
+          <button type="button" class="icon-btn sync-btn" id="syncBtn" data-action="sync-now" aria-label="Синхронизация" title="Синхронизация"></button>
           <button type="button" class="icon-btn" id="privacyBtn" data-action="toggle-privacy" aria-label="Скрыть суммы" title="Скрыть суммы"></button>
           <button type="button" class="icon-btn" id="themeBtn" data-action="toggle-theme" aria-label="Сменить тему" title="Сменить тему"></button>
         </div>
@@ -347,6 +348,21 @@
         <section class="page" id="page-settings" aria-label="Настройки">
           <div class="settings-grid">
             <div class="card">
+              <div class="card-head"><div><h2 class="card-title">Аккаунт</h2><p class="card-sub">Облачная синхронизация между устройствами</p></div></div>
+              <div class="account-row">
+                <span class="account-avatar" id="accountAvatar">?</span>
+                <div class="account-info">
+                  <div class="setting-title" id="accountEmail">Вход не выполнен</div>
+                  <div class="setting-desc" id="syncStatusText">—</div>
+                </div>
+              </div>
+              <div class="account-actions">
+                <button type="button" class="btn btn-ghost" data-action="sync-now"><i data-icon="refresh"></i>Синхронизировать</button>
+                <button type="button" class="btn btn-danger-ghost" data-action="sign-out"><i data-icon="logOut"></i>Выйти</button>
+              </div>
+            </div>
+
+            <div class="card">
               <div class="card-head"><div><h2 class="card-title">Оформление</h2><p class="card-sub">Внешний вид приложения</p></div></div>
               <div class="setting-row">
                 <div>
@@ -424,9 +440,9 @@
             </div>
 
             <div class="card">
-              <div class="card-head"><div><h2 class="card-title">Данные</h2><p class="card-sub">Хранятся в этом браузере</p></div></div>
+              <div class="card-head"><div><h2 class="card-title">Данные</h2><p class="card-sub">Облако Supabase + копия на устройстве</p></div></div>
               <div class="data-stats" id="dataStats"></div>
-              <p class="setting-desc">Данные сохраняются автоматически в LocalStorage этого браузера на этом устройстве. Чтобы перенести их на другое устройство, сделайте экспорт в JSON и импортируйте файл там.</p>
+              <p class="setting-desc">Данные хранятся в облаке и автоматически синхронизируются между телефоном и компьютером. На каждом устройстве есть копия, поэтому приложение работает и без интернета: изменения отправятся, когда связь появится.</p>
               <button type="button" class="btn btn-danger-ghost" data-action="clear-data"><i data-icon="trash"></i>Удалить все данные</button>
             </div>
           </div>
@@ -487,7 +503,7 @@
       <form id="promptForm" novalidate>
         <div class="field">
           <label class="label" for="promptInput" id="promptLabel">Название</label>
-          <input id="promptInput" class="input" type="text" maxlength="40" autocomplete="off">
+          <input id="promptInput" class="input" type="text" maxlength="40" autocomplete="off" autocapitalize="off">
           <div class="field-error" id="promptError"></div>
         </div>
         <div class="modal-actions">
@@ -498,9 +514,40 @@
     </div>
   </div>
 
+  <!-- ===== Экран входа ===== -->
+  <div class="auth-screen" id="authScreen" hidden>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V7l6 6 6-6v10"/></svg></span>
+        <span class="brand-text"><strong>MY FINANCE</strong><small>Личные финансы</small></span>
+      </div>
+      <h1 class="auth-title" id="authTitle">Вход</h1>
+      <p class="auth-sub" id="authSub">Войдите, чтобы данные синхронизировались между телефоном и компьютером.</p>
+      <form id="authForm" class="auth-form" novalidate>
+        <div class="field" data-field="email">
+          <label class="label" for="authEmail">Email</label>
+          <input id="authEmail" name="email" class="input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com">
+          <div class="field-error" data-error-for="email"></div>
+        </div>
+        <div class="field" data-field="password">
+          <label class="label" for="authPassword">Пароль</label>
+          <input id="authPassword" name="password" class="input" type="password" autocomplete="current-password" placeholder="Минимум 6 символов">
+          <div class="field-error" data-error-for="password"></div>
+        </div>
+        <div class="auth-message" id="authMessage" hidden></div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg" id="authSubmit">Войти</button>
+      </form>
+      <div class="auth-links">
+        <button type="button" class="link-btn" data-action="auth-toggle" id="authToggle">Нет аккаунта? Зарегистрироваться</button>
+        <button type="button" class="link-btn" data-action="auth-reset" id="authResetBtn">Забыли пароль?</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="script.js"></script>
 </body>
 </html>

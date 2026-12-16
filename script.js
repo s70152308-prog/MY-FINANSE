@@ -31,6 +31,16 @@ const RECENT_LIMIT = 10;
 const RATE_BASE = 'TJS';
 const FONT_FAMILY = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
+/* Supabase: адрес проекта и публичный ключ (его можно хранить в коде сайта).
+   Доступ к данным защищён входом и политиками Row Level Security в базе. */
+const SUPABASE_URL = 'https://leorhynrliiimcusgjfs.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_xFk1DPmOyPL3DxC7KhYhtQ_nwPhv7c5';
+const AUTH_STORAGE_KEY = 'myFinance.auth';
+const QUEUE_KEY = 'myFinance.queue.v1';
+const SYNC_INTERVAL = 30000;
+const FETCH_PAGE_SIZE = 1000;
+const UPLOAD_CHUNK = 500;
+
 const CURRENCIES = {
   TJS: { code: 'TJS', name: 'Сомони', symbol: 'смн' },
   USD: { code: 'USD', name: 'Доллар США', symbol: '$' },
@@ -106,7 +116,12 @@ const ICONS = {
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   list: '<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
-  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  cloudCheck: '<path d="m17 15-5.5 5.5L9 18"/><path d="M5 17.743A7 7 0 1 1 15.71 10h1.79a4.5 4.5 0 0 1 1.5 8.742"/>',
+  cloudOff: '<path d="m2 2 20 20"/><path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193"/><path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07"/>',
+  cloudAlert: '<path d="M12 12v4"/><path d="M12 20h.01"/><path d="M17 18h.5a1 1 0 0 0 0-9h-1.79A7 7 0 1 0 7 17.708"/>',
+  logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>'
 };
 
 function icon(name, extraClass) {
@@ -326,7 +341,7 @@ function isValidAmount(value) {
 function parseAmountInput(raw) {
   const str = String(raw === null || raw === undefined ? '' : raw)
     .trim()
-    .replace(/[\s\u00A0\u202F']/g, '')
+    .replace(/[\s  ']/g, '')
     .replace(',', '.');
   if (!str) return { error: 'Введите сумму' };
   if (str.startsWith('-')) return { error: 'Сумма не может быть отрицательной' };
@@ -341,7 +356,7 @@ function parseAmountInput(raw) {
 function parseRateInput(raw) {
   const str = String(raw === null || raw === undefined ? '' : raw)
     .trim()
-    .replace(/[\s\u00A0\u202F]/g, '')
+    .replace(/[\s  ]/g, '')
     .replace(',', '.');
   if (!str) return { value: null };
   if (!/^\d+(\.\d+)?$/.test(str)) return { error: 'Введите положительное число' };
@@ -363,6 +378,7 @@ function defaultHistoryFilters() {
 
 const state = {
   data: null,
+  queue: { replace: false, items: {} },
   storageOk: true,
   loadError: false,
   currentDay: '',
@@ -378,6 +394,7 @@ const state = {
 function createDefaultData() {
   return {
     version: DATA_VERSION,
+    ownerId: null,
     transactions: [],
     categories: {
       income: DEFAULT_CATEGORIES.income.map((name) => ({ id: uid('cat'), name })),
@@ -425,6 +442,7 @@ function normalizeData(input) {
   const defaults = createDefaultData();
   const result = {
     version: DATA_VERSION,
+    ownerId: typeof input.ownerId === 'string' && input.ownerId ? input.ownerId : null,
     transactions: [],
     categories: { income: [], expense: [] },
     settings: {
@@ -567,6 +585,7 @@ function addCategory(type, name) {
   const category = { id: uid('cat'), name: check.value };
   getCategories(type).push(category);
   commit();
+  enqueueChange(`cat:${category.id}`, 'upsert');
   return { value: category };
 }
 
@@ -577,6 +596,7 @@ function renameCategory(type, id, name) {
   if (check.error) return check;
   category.name = check.value;
   commit();
+  enqueueChange(`cat:${category.id}`, 'upsert');
   return { value: category };
 }
 
@@ -589,6 +609,7 @@ function deleteCategory(type, id) {
   });
   state.data.categories[type] = getCategories(type).filter((c) => c.id !== id);
   commit();
+  enqueueChange(`cat:${id}`, 'delete');
 }
 
 /* ---------- 5. Управление операциями ---------- */
@@ -650,6 +671,7 @@ function addTransaction(data) {
   };
   state.data.transactions.push(tx);
   commit();
+  enqueueChange(`tx:${tx.id}`, 'upsert');
   return tx;
 }
 
@@ -664,13 +686,17 @@ function updateTransaction(id, data) {
   tx.comment = data.comment;
   tx.updatedAt = Date.now();
   commit();
+  enqueueChange(`tx:${tx.id}`, 'upsert');
   return tx;
 }
 
 function deleteTransaction(id) {
   const before = state.data.transactions.length;
   state.data.transactions = state.data.transactions.filter((t) => t.id !== id);
-  if (state.data.transactions.length !== before) commit();
+  if (state.data.transactions.length !== before) {
+    commit();
+    enqueueChange(`tx:${id}`, 'delete');
+  }
 }
 
 /* ---------- 6. Расчёт баланса и статистики ---------- */
@@ -1131,12 +1157,15 @@ function confirmDialog({ title, message, confirmText = 'Подтвердить',
   });
 }
 
-function promptDialog({ title, label, value = '', confirmText = 'Сохранить', validate }) {
+function promptDialog({ title, label, value = '', confirmText = 'Сохранить', validate, inputType = 'text', maxLength = MAX_CATEGORY_LENGTH }) {
   return new Promise((resolve) => {
     const modal = $('#promptModal');
     const form = $('#promptForm');
     const input = $('#promptInput');
     const error = $('#promptError');
+    input.type = inputType;
+    input.maxLength = maxLength;
+    input.autocomplete = inputType === 'password' ? 'new-password' : 'off';
     $('#promptTitle').textContent = title;
     $('#promptLabel').textContent = label;
     $('#promptOk').textContent = confirmText;
@@ -1219,6 +1248,7 @@ function renderHeader() {
   const sidebarBalance = $('#sidebarBalance');
   sidebarBalance.textContent = formatMoney(balance.net);
   sidebarBalance.classList.toggle('negative', balance.net < 0);
+  renderSyncIndicator();
 }
 
 function emptyStateHTML({ iconName = 'inbox', title, text, actions = [] }) {
@@ -1444,7 +1474,7 @@ function buildHistoryCategoryOptions(typeFilter) {
 function getFilteredHistory() {
   const h = state.ui.history;
   const query = h.search.trim().toLocaleLowerCase('ru');
-  const queryNumber = query.replace(/[\s\u00A0\u202F]/g, '').replace(',', '.');
+  const queryNumber = query.replace(/[\s  ]/g, '').replace(',', '.');
   let catType = null;
   let catId = null;
   if (h.category !== 'all') {
@@ -1658,6 +1688,7 @@ function renderAnalytics() {
 
 function renderSettings() {
   const s = state.data.settings;
+  renderAccount();
   $$('#themeSeg [data-value]').forEach((b) => b.classList.toggle('active', b.dataset.value === s.theme));
   $$('#currencySeg [data-value]').forEach((b) => b.classList.toggle('active', b.dataset.value === s.currency));
   $('#privacySwitch').checked = s.hideAmounts;
@@ -1684,7 +1715,7 @@ function renderSettings() {
     ['Расходов', String(tx.length - incomeCount), ''],
     ['Категорий', String(catCount), ''],
     ['Объём данных', formatBytes(size), ''],
-    ['Сохранение', state.storageOk ? 'Работает' : 'Недоступно', state.storageOk ? 'ok' : 'bad']
+    ['Не отправлено', String(queueSize()), queueSize() ? 'bad' : 'ok']
   ];
   $('#dataStats').innerHTML = stats
     .map(([label, value, cls]) => `<div class="data-stat"><span>${label}</span><strong class="${cls}">${escapeHtml(value)}</strong></div>`)
@@ -1960,6 +1991,7 @@ function handleRatesSave(form) {
   state.data.settings.rates = next;
   if (document.activeElement && form.contains(document.activeElement)) document.activeElement.blur();
   commit();
+  enqueueChange('settings', 'upsert');
   showToast('Курсы валют сохранены');
 }
 
@@ -1978,6 +2010,7 @@ function setCurrency(code) {
     if (form && !form.elements.amount.value) form.elements.currency.value = code;
   });
   commit();
+  enqueueChange('settings', 'upsert');
   showToast(`Основная валюта: ${CURRENCIES[code].name} (${code})`, 'info');
 }
 
@@ -1991,14 +2024,17 @@ async function handleClearData() {
   const count = getTransactions().length;
   const ok = await confirmDialog({
     title: 'Удалить все данные?',
-    message: `Будут удалены все операции (${count}) и ваши категории; категории и настройки вернутся к исходным. Сначала рекомендуем сделать экспорт в JSON. Действие нельзя отменить.`,
+    message: `Будут удалены все операции (${count}) и ваши категории — в облаке и на всех устройствах; категории и настройки вернутся к исходным. Сначала рекомендуем сделать экспорт в JSON. Действие нельзя отменить.`,
     confirmText: 'Удалить всё',
     danger: true
   });
   if (!ok) return;
-  const theme = state.data.settings.theme;
+  const { theme, hideAmounts } = state.data.settings;
+  const ownerId = state.data.ownerId;
   state.data = createDefaultData();
   state.data.settings.theme = theme;
+  state.data.settings.hideAmounts = hideAmounts;
+  state.data.ownerId = ownerId;
   state.ui.history = defaultHistoryFilters();
   ['income', 'expense'].forEach((type) => {
     const form = $(`#${type}Form`);
@@ -2006,6 +2042,7 @@ async function handleClearData() {
     resetTxForm(form);
   });
   commit();
+  enqueueReplaceAll();
   showToast('Все данные удалены');
 }
 
@@ -2060,7 +2097,7 @@ function exportCSV() {
     t.comment
   ]);
   const csv = [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n');
-  downloadFile(`my-finance-operations-${todayKey()}.csv`, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+  downloadFile(`my-finance-operations-${todayKey()}.csv`, `﻿${csv}`, 'text/csv;charset=utf-8');
   showToast(`Экспортировано операций: ${list.length}`);
 }
 
@@ -2088,7 +2125,7 @@ async function importJSONFile(file) {
   }
   let parsed;
   try {
-    parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+    parsed = JSON.parse(text.replace(/^﻿/, ''));
   } catch (err) {
     showToast('Файл не является корректным JSON', 'error');
     return;
@@ -2109,11 +2146,14 @@ async function importJSONFile(file) {
   const current = getTransactions().length;
   const ok = await confirmDialog({
     title: 'Заменить данные?',
-    message: `Текущие данные (${current} ${plural(current, ['операция', 'операции', 'операций'])}) будут полностью заменены данными из файла «${file.name}» (${normalized.transactions.length} ${plural(normalized.transactions.length, ['операция', 'операции', 'операций'])}${skipped > 0 ? `, ${skipped} некорректных будут пропущены` : ''}).`,
+    message: `Текущие данные (${current} ${plural(current, ['операция', 'операции', 'операций'])}) в облаке и на всех устройствах будут полностью заменены данными из файла «${file.name}» (${normalized.transactions.length} ${plural(normalized.transactions.length, ['операция', 'операции', 'операций'])}${skipped > 0 ? `, ${skipped} некорректных будут пропущены` : ''}).`,
     confirmText: 'Заменить данные',
     danger: true
   });
   if (!ok) return;
+  normalized.ownerId = state.data.ownerId;
+  normalized.settings.theme = state.data.settings.theme;
+  normalized.settings.hideAmounts = state.data.settings.hideAmounts;
   state.data = normalized;
   state.ui.history = defaultHistoryFilters();
   ['income', 'expense'].forEach((type) => {
@@ -2122,7 +2162,709 @@ async function importJSONFile(file) {
     resetTxForm(form);
   });
   commit();
+  enqueueReplaceAll();
   showToast(`Импорт завершён: ${normalized.transactions.length} ${plural(normalized.transactions.length, ['операция', 'операции', 'операций'])}`);
+}
+
+/* ---------- 11b. Облачная синхронизация (Supabase) ----------
+   Как это работает:
+   • Все данные сначала сохраняются локально (LocalStorage) — интерфейс работает мгновенно и без сети.
+   • Каждое изменение попадает в очередь (myFinance.queue.v1) и отправляется в Supabase.
+   • Если сети нет, очередь ждёт и отправляется при появлении связи.
+   • Когда очередь пуста, приложение загружает свежие данные из облака
+     (при запуске, при возврате на вкладку и каждые 30 секунд). */
+
+const cloud = {
+  client: null,
+  user: null,
+  status: 'idle',
+  lastSync: 0,
+  lastError: '',
+  ready: false,
+  running: null,
+  again: false,
+  timer: null,
+  authMode: 'signin',
+  recovery: false
+};
+
+let queueSeq = 0;
+
+function loadQueue() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(QUEUE_KEY) || 'null');
+    if (raw && typeof raw === 'object' && raw.items && typeof raw.items === 'object') {
+      return { replace: raw.replace === true, items: raw.items };
+    }
+  } catch (err) {
+    /* повреждённая очередь — начинаем с пустой */
+  }
+  return { replace: false, items: {} };
+}
+
+function saveQueue() {
+  try {
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(state.queue));
+  } catch (err) {
+    state.storageOk = false;
+  }
+}
+
+function queueSize() {
+  return (state.queue.replace ? 1 : 0) + Object.keys(state.queue.items).length;
+}
+
+function enqueueChange(key, op) {
+  queueSeq += 1;
+  state.queue.items[key] = { op, seq: `${Date.now()}-${queueSeq}` };
+  saveQueue();
+  scheduleSync();
+}
+
+function enqueueReplaceAll() {
+  state.queue = { replace: true, items: {} };
+  saveQueue();
+  scheduleSync();
+}
+
+function clearQueue() {
+  state.queue = { replace: false, items: {} };
+  saveQueue();
+}
+
+function scheduleSync(delay = 400) {
+  clearTimeout(cloud.timer);
+  cloud.timer = setTimeout(() => runSync(), delay);
+}
+
+/* --- Преобразование данных: приложение ⇄ таблицы Supabase --- */
+
+function txToRow(tx, userId) {
+  return {
+    user_id: userId,
+    id: tx.id,
+    type: tx.type,
+    amount: tx.amount,
+    currency: tx.currency,
+    category_id: tx.categoryId,
+    date: tx.date,
+    comment: tx.comment,
+    created_at: Math.round(tx.createdAt),
+    updated_at: Math.round(tx.updatedAt)
+  };
+}
+
+function rowToTx(row) {
+  return {
+    id: row.id,
+    type: row.type,
+    amount: Number(row.amount),
+    currency: row.currency,
+    categoryId: row.category_id || null,
+    date: row.date,
+    comment: row.comment || '',
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at)
+  };
+}
+
+function categoryRows(userId) {
+  const rows = [];
+  ['income', 'expense'].forEach((type) => {
+    getCategories(type).forEach((cat, index) => {
+      rows.push({ user_id: userId, id: cat.id, type, name: cat.name, sort_order: index });
+    });
+  });
+  return rows;
+}
+
+function settingsRow(userId) {
+  const s = state.data.settings;
+  return {
+    user_id: userId,
+    currency: s.currency,
+    rate_usd: s.rates.USD,
+    rate_cny: s.rates.CNY,
+    updated_at: new Date().toISOString()
+  };
+}
+
+function chunk(list, size) {
+  const parts = [];
+  for (let i = 0; i < list.length; i += size) parts.push(list.slice(i, i + size));
+  return parts;
+}
+
+async function checked(request) {
+  const { data, error } = await request;
+  if (error) throw error;
+  return data;
+}
+
+function isNetworkError(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = String((err && err.message) || err || '');
+  return /Failed to fetch|NetworkError|Load failed|network|fetch/i.test(msg);
+}
+
+function describeError(err) {
+  const msg = String((err && err.message) || err || 'Неизвестная ошибка');
+  if (/Invalid login credentials/i.test(msg)) return 'Неверный email или пароль';
+  if (/Email not confirmed/i.test(msg)) return 'Email не подтверждён — откройте письмо и перейдите по ссылке';
+  if (/already registered|already been registered/i.test(msg)) return 'Этот email уже зарегистрирован — войдите';
+  if (/Password should be at least/i.test(msg)) return 'Пароль должен быть не короче 6 символов';
+  if (/rate limit|too many/i.test(msg)) return 'Слишком много попыток. Подождите несколько минут';
+  if (/Signups not allowed|signup.*disabled/i.test(msg)) return 'Регистрация новых пользователей отключена';
+  if (/invalid.*email|Unable to validate email/i.test(msg)) return 'Проверьте правильность email';
+  if (/JWT|token/i.test(msg)) return 'Сессия устарела — войдите снова';
+  if (isNetworkError(err)) return 'Нет подключения к интернету';
+  return msg;
+}
+
+/* --- Загрузка из облака --- */
+
+async function fetchTable(table, orderColumn) {
+  const sb = cloud.client;
+  let from = 0;
+  let all = [];
+  for (;;) {
+    const rows = await checked(
+      sb.from(table).select('*').order(orderColumn, { ascending: true }).order('id', { ascending: true }).range(from, from + FETCH_PAGE_SIZE - 1)
+    );
+    all = all.concat(rows || []);
+    if (!rows || rows.length < FETCH_PAGE_SIZE) break;
+    from += FETCH_PAGE_SIZE;
+  }
+  return all;
+}
+
+async function fetchRemote() {
+  const [catRows, txRows, settingsData] = await Promise.all([
+    fetchTable('categories', 'sort_order'),
+    fetchTable('transactions', 'created_at'),
+    checked(cloud.client.from('settings').select('*').maybeSingle())
+  ]);
+  const categories = { income: [], expense: [] };
+  catRows.forEach((row) => {
+    if (categories[row.type]) categories[row.type].push({ id: row.id, name: row.name });
+  });
+  return {
+    categories,
+    transactions: txRows.map(rowToTx),
+    settings: settingsData ? {
+      currency: settingsData.currency,
+      rates: {
+        USD: settingsData.rate_usd === null ? null : Number(settingsData.rate_usd),
+        CNY: settingsData.rate_cny === null ? null : Number(settingsData.rate_cny)
+      }
+    } : null,
+    empty: !catRows.length && !txRows.length && !settingsData
+  };
+}
+
+/** Заменяет локальные данные облачными. Тема и скрытие сумм — личные для устройства. */
+function buildFromRemote(remote) {
+  const local = state.data.settings;
+  const result = normalizeData({
+    transactions: remote.transactions,
+    categories: remote.categories,
+    settings: {
+      theme: local.theme,
+      hideAmounts: local.hideAmounts,
+      currency: remote.settings ? remote.settings.currency : local.currency,
+      rates: remote.settings ? remote.settings.rates : local.rates
+    }
+  });
+  result.ownerId = cloud.user.id;
+  return result;
+}
+
+function replaceLocalData(next) {
+  const before = JSON.stringify(state.data);
+  state.data = next;
+  saveData();
+  if (JSON.stringify(next) === before) return;
+  ['income', 'expense'].forEach((type) => {
+    const form = $(`#${type}Form`);
+    if (form) renderCategoryChips(form, type, getSelectedCategory(form));
+  });
+  renderAll();
+}
+
+/* --- Отправка в облако --- */
+
+async function upsertTransactions(rows) {
+  const sb = cloud.client;
+  for (const part of chunk(rows, UPLOAD_CHUNK)) {
+    try {
+      await checked(sb.from('transactions').upsert(part, { onConflict: 'user_id,id' }));
+    } catch (err) {
+      if (!err || err.code !== '23503') throw err;
+      /* категория удалена на другом устройстве — восстанавливаем используемые категории и повторяем */
+      await checked(sb.from('categories').upsert(categoryRows(cloud.user.id), { onConflict: 'user_id,id' }));
+      const known = new Set(categoryRows(cloud.user.id).map((c) => c.id));
+      const fixed = part.map((row) => (row.category_id && !known.has(row.category_id) ? { ...row, category_id: null } : row));
+      await checked(sb.from('transactions').upsert(fixed, { onConflict: 'user_id,id' }));
+    }
+  }
+}
+
+async function uploadEverything() {
+  const sb = cloud.client;
+  const userId = cloud.user.id;
+  const cats = categoryRows(userId);
+  if (cats.length) await checked(sb.from('categories').upsert(cats, { onConflict: 'user_id,id' }));
+  await upsertTransactions(getTransactions().map((t) => txToRow(t, userId)));
+  await checked(sb.from('settings').upsert(settingsRow(userId), { onConflict: 'user_id' }));
+}
+
+async function flushQueue() {
+  const sb = cloud.client;
+  const userId = cloud.user.id;
+
+  if (state.queue.replace) {
+    const snapshotItems = { ...state.queue.items };
+    await checked(sb.from('transactions').delete().eq('user_id', userId));
+    await checked(sb.from('categories').delete().eq('user_id', userId));
+    await uploadEverything();
+    state.queue.replace = false;
+    Object.entries(snapshotItems).forEach(([key, entry]) => {
+      if (state.queue.items[key] && state.queue.items[key].seq === entry.seq) delete state.queue.items[key];
+    });
+    saveQueue();
+  }
+
+  const entries = Object.entries(state.queue.items);
+  if (!entries.length) return;
+
+  const catUpsert = new Set();
+  const catDelete = [];
+  const txUpsert = [];
+  const txDelete = [];
+  let settingsChanged = false;
+
+  entries.forEach(([key, entry]) => {
+    const sep = key.indexOf(':');
+    const kind = sep < 0 ? key : key.slice(0, sep);
+    const id = sep < 0 ? '' : key.slice(sep + 1);
+    if (kind === 'settings') settingsChanged = true;
+    else if (kind === 'cat') (entry.op === 'delete' ? catDelete.push(id) : catUpsert.add(id));
+    else if (kind === 'tx') (entry.op === 'delete' ? txDelete.push(id) : txUpsert.push(id));
+  });
+
+  if (catUpsert.size) {
+    const rows = categoryRows(userId).filter((row) => catUpsert.has(row.id));
+    if (rows.length) await checked(sb.from('categories').upsert(rows, { onConflict: 'user_id,id' }));
+  }
+  if (txUpsert.length) {
+    const rows = txUpsert.map((id) => findTransaction(id)).filter(Boolean).map((t) => txToRow(t, userId));
+    if (rows.length) await upsertTransactions(rows);
+  }
+  for (const ids of chunk(txDelete, 200)) {
+    await checked(sb.from('transactions').delete().eq('user_id', userId).in('id', ids));
+  }
+  for (const ids of chunk(catDelete, 200)) {
+    await checked(sb.from('categories').delete().eq('user_id', userId).in('id', ids));
+  }
+  if (settingsChanged) {
+    await checked(sb.from('settings').upsert(settingsRow(userId), { onConflict: 'user_id' }));
+  }
+
+  entries.forEach(([key, entry]) => {
+    if (state.queue.items[key] && state.queue.items[key].seq === entry.seq) delete state.queue.items[key];
+  });
+  saveQueue();
+}
+
+/* --- Первое подключение устройства к аккаунту --- */
+
+function mergeLocalIntoRemote(local, remote) {
+  const result = buildFromRemote(remote);
+  const remoteIds = new Set(result.transactions.map((t) => t.id));
+  const idMap = new Map();
+
+  ['income', 'expense'].forEach((type) => {
+    local.categories[type].forEach((cat) => {
+      const used = local.transactions.some((t) => t.type === type && t.categoryId === cat.id);
+      if (!used) return;
+      const lower = cat.name.toLocaleLowerCase('ru');
+      const match = result.categories[type].find((c) => c.name.toLocaleLowerCase('ru') === lower);
+      if (match) {
+        idMap.set(`${type}:${cat.id}`, match.id);
+      } else {
+        result.categories[type].push({ id: cat.id, name: cat.name });
+        idMap.set(`${type}:${cat.id}`, cat.id);
+      }
+    });
+  });
+
+  const added = [];
+  local.transactions.forEach((t) => {
+    if (remoteIds.has(t.id)) return;
+    const categoryId = t.categoryId ? (idMap.get(`${t.type}:${t.categoryId}`) || null) : null;
+    const tx = { ...t, categoryId };
+    result.transactions.push(tx);
+    added.push(tx);
+  });
+  return { result, added };
+}
+
+async function linkDeviceToAccount() {
+  const userId = cloud.user.id;
+  const local = state.data;
+  if (local.ownerId === userId) {
+    cloud.ready = true;
+    return;
+  }
+
+  const remote = await fetchRemote();
+
+  if (local.ownerId && local.ownerId !== userId) {
+    /* на устройстве лежат данные другого аккаунта — не смешиваем их */
+    clearQueue();
+    if (remote.empty) {
+      const fresh = createDefaultData();
+      fresh.settings.theme = local.settings.theme;
+      fresh.settings.hideAmounts = local.settings.hideAmounts;
+      fresh.ownerId = userId;
+      replaceLocalData(fresh);
+      state.queue = { replace: true, items: {} };
+      saveQueue();
+    } else {
+      replaceLocalData(buildFromRemote(remote));
+    }
+  } else if (remote.empty) {
+    /* облако пустое — загружаем туда всё, что есть на устройстве */
+    local.ownerId = userId;
+    saveData();
+    state.queue = { replace: true, items: {} };
+    saveQueue();
+  } else if (local.transactions.length) {
+    /* в облаке уже есть данные, на устройстве тоже — объединяем */
+    const { result, added } = mergeLocalIntoRemote(local, remote);
+    clearQueue();
+    replaceLocalData(result);
+    const usedCategoryIds = new Set(added.map((t) => t.categoryId).filter(Boolean));
+    usedCategoryIds.forEach((id) => enqueueChange(`cat:${id}`, 'upsert'));
+    added.forEach((t) => enqueueChange(`tx:${t.id}`, 'upsert'));
+    if (added.length) showToast(`Операции с этого устройства добавлены в облако: ${added.length}`, 'info');
+  } else {
+    clearQueue();
+    replaceLocalData(buildFromRemote(remote));
+  }
+  cloud.ready = true;
+}
+
+/* --- Основной цикл синхронизации --- */
+
+async function runSync() {
+  if (!cloud.client || !cloud.user) {
+    renderSyncIndicator();
+    return;
+  }
+  if (cloud.running) {
+    cloud.again = true;
+    return;
+  }
+  clearTimeout(cloud.timer);
+  setSyncStatus('syncing');
+  cloud.running = (async () => {
+    try {
+      if (!cloud.ready) await linkDeviceToAccount();
+      await flushQueue();
+      if (!queueSize()) {
+        const remote = await fetchRemote();
+        if (!queueSize() && cloud.user) replaceLocalData(buildFromRemote(remote));
+      }
+      cloud.lastSync = Date.now();
+      cloud.lastError = '';
+      setSyncStatus(queueSize() ? 'syncing' : 'synced');
+    } catch (err) {
+      cloud.lastError = describeError(err);
+      setSyncStatus(isNetworkError(err) ? 'offline' : 'error');
+    }
+  })();
+  try {
+    await cloud.running;
+  } finally {
+    cloud.running = null;
+    if (cloud.again) {
+      cloud.again = false;
+      scheduleSync(50);
+    }
+  }
+}
+
+function setSyncStatus(status) {
+  cloud.status = status;
+  renderSyncIndicator();
+  if (state.ui.page === 'settings') renderAccount();
+}
+
+function syncStatusText() {
+  const pending = queueSize();
+  switch (cloud.status) {
+    case 'syncing': return 'Синхронизация…';
+    case 'synced': {
+      const time = new Date(cloud.lastSync).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      return `Всё синхронизировано · ${time}`;
+    }
+    case 'offline': return pending ? `Нет сети · ждут отправки: ${pending}` : 'Нет сети · работаем с копией на устройстве';
+    case 'error': return `Ошибка синхронизации: ${cloud.lastError}`;
+    default: return cloud.user ? 'Ожидание синхронизации' : 'Вход не выполнен';
+  }
+}
+
+function renderSyncIndicator() {
+  const btn = $('#syncBtn');
+  if (!btn) return;
+  const map = { syncing: 'refresh', synced: 'cloudCheck', offline: 'cloudOff', error: 'cloudAlert', idle: 'cloud' };
+  const status = cloud.user ? cloud.status : (state.data && state.data.ownerId ? 'offline' : 'idle');
+  btn.innerHTML = icon(map[status] || 'cloud');
+  btn.classList.remove('is-syncing', 'is-synced', 'is-offline', 'is-error');
+  if (status !== 'idle') btn.classList.add(`is-${status}`);
+  const text = syncStatusText();
+  btn.title = text;
+  btn.setAttribute('aria-label', text);
+}
+
+function renderAccount() {
+  const emailEl = $('#accountEmail');
+  if (!emailEl) return;
+  const email = cloud.user && cloud.user.email ? cloud.user.email : '';
+  emailEl.textContent = email || 'Вход не выполнен';
+  $('#accountAvatar').textContent = email ? email.charAt(0) : '?';
+  $('#syncStatusText').textContent = syncStatusText();
+}
+
+async function handleSyncNow() {
+  if (!cloud.client) {
+    showToast('Нет подключения к облаку — проверьте интернет и обновите страницу', 'error');
+    return;
+  }
+  if (!cloud.user) {
+    showAuthScreen();
+    return;
+  }
+  await runSync();
+  if (cloud.status === 'synced') showToast('Данные синхронизированы');
+  else if (cloud.status === 'offline') showToast('Нет сети — изменения отправятся позже', 'info');
+  else if (cloud.status === 'error') showToast(cloud.lastError, 'error');
+}
+
+/* --- Вход, регистрация, выход --- */
+
+function appUrl() {
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function setAuthMessage(text, tone) {
+  const el = $('#authMessage');
+  el.hidden = !text;
+  el.textContent = text || '';
+  el.className = `auth-message${tone ? ` ${tone}` : ''}`;
+}
+
+function setAuthMode(mode) {
+  cloud.authMode = mode;
+  const signup = mode === 'signup';
+  $('#authTitle').textContent = signup ? 'Регистрация' : 'Вход';
+  $('#authSub').textContent = signup
+    ? 'Создайте аккаунт — данные будут храниться в облаке и будут доступны на всех ваших устройствах.'
+    : 'Войдите, чтобы данные синхронизировались между телефоном и компьютером.';
+  $('#authSubmit').textContent = signup ? 'Зарегистрироваться' : 'Войти';
+  $('#authToggle').textContent = signup ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться';
+  $('#authResetBtn').hidden = signup;
+  $('#authPassword').autocomplete = signup ? 'new-password' : 'current-password';
+  clearFormErrors($('#authForm'));
+}
+
+function showAuthScreen(message, tone) {
+  const screen = $('#authScreen');
+  if (!screen) return;
+  screen.hidden = false;
+  document.body.classList.add('modal-open');
+  setAuthMessage(message || '', tone);
+}
+
+function hideAuthScreen() {
+  const screen = $('#authScreen');
+  if (!screen || screen.hidden) return;
+  screen.hidden = true;
+  if (!openModals.length) document.body.classList.remove('modal-open');
+  $('#authPassword').value = '';
+}
+
+function readAuthForm() {
+  const email = $('#authEmail').value.trim();
+  const password = $('#authPassword').value;
+  const errors = {};
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Введите корректный email';
+  if (password.length < 6) errors.password = 'Пароль — минимум 6 символов';
+  return { email, password, errors };
+}
+
+async function handleAuthSubmit(form) {
+  if (!cloud.client) {
+    setAuthMessage('Нет подключения к интернету. Подключитесь и обновите страницу.', 'error');
+    return;
+  }
+  const { email, password, errors } = readAuthForm();
+  showFormErrors(form, errors);
+  if (Object.keys(errors).length) return;
+
+  const button = $('#authSubmit');
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Подождите…';
+  setAuthMessage('');
+  try {
+    if (cloud.authMode === 'signup') {
+      const { data, error } = await cloud.client.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: appUrl() }
+      });
+      if (error) throw error;
+      if (!data.session) {
+        setAuthMode('signin');
+        setAuthMessage(`Мы отправили письмо на ${email}. Откройте его и нажмите ссылку подтверждения, затем войдите.`, 'success');
+      }
+    } else {
+      const { error } = await cloud.client.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
+  } catch (err) {
+    setAuthMessage(describeError(err), 'error');
+  } finally {
+    button.disabled = false;
+    if (button.textContent === 'Подождите…') button.textContent = label;
+  }
+}
+
+async function handlePasswordReset() {
+  if (!cloud.client) {
+    setAuthMessage('Нет подключения к интернету.', 'error');
+    return;
+  }
+  const email = $('#authEmail').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showFormErrors($('#authForm'), { email: 'Введите email, на который зарегистрирован аккаунт' });
+    $('#authEmail').focus();
+    return;
+  }
+  const { error } = await cloud.client.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+  if (error) setAuthMessage(describeError(error), 'error');
+  else setAuthMessage(`Письмо для сброса пароля отправлено на ${email}.`, 'success');
+}
+
+async function askNewPassword() {
+  const password = await promptDialog({
+    title: 'Новый пароль',
+    label: 'Придумайте новый пароль (минимум 6 символов)',
+    confirmText: 'Сохранить пароль',
+    inputType: 'password',
+    maxLength: 72,
+    validate: (v) => (v.length >= 6 ? { value: v } : { error: 'Минимум 6 символов' })
+  });
+  cloud.recovery = false;
+  if (password === null) return;
+  const { error } = await cloud.client.auth.updateUser({ password });
+  if (error) showToast(describeError(error), 'error');
+  else showToast('Пароль изменён');
+}
+
+function onUserSignedIn(user) {
+  const changed = !cloud.user || cloud.user.id !== user.id;
+  cloud.user = user;
+  hideAuthScreen();
+  renderAccount();
+  if (changed) {
+    cloud.ready = false;
+    if (state.data.ownerId && state.data.ownerId !== user.id) clearQueue();
+    runSync();
+  }
+}
+
+function handleAuthEvent(event, session) {
+  if (event === 'PASSWORD_RECOVERY') {
+    cloud.recovery = true;
+    if (session && session.user) onUserSignedIn(session.user);
+    askNewPassword();
+    return;
+  }
+  if (session && session.user) {
+    onUserSignedIn(session.user);
+    return;
+  }
+  if (event === 'INITIAL_SESSION' || event === 'SIGNED_OUT') {
+    cloud.user = null;
+    cloud.ready = false;
+    setSyncStatus('idle');
+    if ($('#authScreen').hidden) showAuthScreen();
+  }
+}
+
+async function handleSignOut() {
+  const pending = queueSize();
+  const ok = await confirmDialog({
+    title: 'Выйти из аккаунта?',
+    message: pending
+      ? `Есть неотправленные изменения (${pending}). Если выйти сейчас, они будут потеряны. Сначала подключитесь к интернету и дождитесь синхронизации.`
+      : 'Данные останутся в облаке. Копия на этом устройстве будет удалена — после входа она загрузится снова.',
+    confirmText: 'Выйти',
+    danger: true
+  });
+  if (!ok) return;
+  const { theme, hideAmounts } = state.data.settings;
+  const fresh = createDefaultData();
+  fresh.settings.theme = theme;
+  fresh.settings.hideAmounts = hideAmounts;
+  state.data = fresh;
+  saveData();
+  clearQueue();
+  cloud.user = null;
+  cloud.ready = false;
+  state.ui.history = defaultHistoryFilters();
+  ['income', 'expense'].forEach((type) => {
+    const form = $(`#${type}Form`);
+    renderCategoryChips(form, type, undefined);
+    resetTxForm(form);
+  });
+  renderAll();
+  if (cloud.client) {
+    try {
+      await cloud.client.auth.signOut({ scope: 'local' });
+    } catch (err) {
+      /* сессия уже недействительна — достаточно локального выхода */
+    }
+  }
+  showAuthScreen('Вы вышли из аккаунта.', 'success');
+}
+
+function initCloud() {
+  const lib = window.supabase;
+  if (!lib || typeof lib.createClient !== 'function') {
+    if (state.data.ownerId) {
+      cloud.lastError = 'Библиотека Supabase не загрузилась';
+      setSyncStatus('offline');
+    } else {
+      showAuthScreen('Нет подключения к интернету. Подключитесь и обновите страницу, чтобы войти.', 'error');
+    }
+    return;
+  }
+  cloud.client = lib.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      storageKey: AUTH_STORAGE_KEY
+    }
+  });
+  cloud.client.auth.onAuthStateChange((event, session) => {
+    /* вызовы Supabase внутри этого обработчика делаем асинхронно, чтобы не было взаимной блокировки */
+    setTimeout(() => handleAuthEvent(event, session), 0);
+  });
 }
 
 /* ---------- 12. Навигация ---------- */
@@ -2224,6 +2966,10 @@ function onDocumentClick(event) {
     case 'export-csv': exportCSV(); break;
     case 'import-json': $('#importFile').click(); break;
     case 'clear-data': handleClearData(); break;
+    case 'sync-now': handleSyncNow(); break;
+    case 'sign-out': handleSignOut(); break;
+    case 'auth-toggle': setAuthMode(cloud.authMode === 'signup' ? 'signin' : 'signup'); setAuthMessage(''); break;
+    case 'auth-reset': handlePasswordReset(); break;
     default: break;
   }
 }
@@ -2239,6 +2985,9 @@ function onDocumentSubmit(event) {
   } else if (form.id === 'ratesForm') {
     event.preventDefault();
     handleRatesSave(form);
+  } else if (form.id === 'authForm') {
+    event.preventDefault();
+    handleAuthSubmit(form);
   }
 }
 
@@ -2328,6 +3077,10 @@ function checkDayChange() {
 }
 
 function onStorageChange(event) {
+  if (event.key === QUEUE_KEY) {
+    state.queue = loadQueue();
+    return;
+  }
   if (event.key !== STORAGE_KEY) return;
   state.data = loadData();
   ['income', 'expense'].forEach((type) => {
@@ -2346,9 +3099,26 @@ function bindEvents() {
   window.addEventListener('hashchange', () => showPage(getPageFromHash()));
   window.addEventListener('storage', onStorageChange);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) checkDayChange();
+    if (document.hidden) return;
+    checkDayChange();
+    if (cloud.user) scheduleSync(100);
+  });
+  window.addEventListener('online', () => scheduleSync(100));
+  window.addEventListener('offline', () => {
+    if (cloud.user) setSyncStatus('offline');
   });
   setInterval(checkDayChange, 60000);
+  setInterval(() => {
+    if (cloud.user && !document.hidden) runSync();
+  }, SYNC_INTERVAL);
+}
+
+function hasStoredSession() {
+  try {
+    return localStorage.getItem(AUTH_STORAGE_KEY) !== null;
+  } catch (err) {
+    return false;
+  }
 }
 
 function buildStaticUI() {
@@ -2366,6 +3136,7 @@ function buildStaticUI() {
 function init() {
   const firstRun = !hasStoredData();
   state.data = loadData();
+  state.queue = loadQueue();
   state.currentDay = todayKey();
   if (isChartLibReady()) {
     window.Chart.defaults.font.family = FONT_FAMILY;
@@ -2374,7 +3145,10 @@ function init() {
   buildStaticUI();
   if (firstRun) saveData();
   bindEvents();
+  setAuthMode('signin');
+  if (!hasStoredSession() && !/access_token|type=recovery|code=/.test(window.location.href)) showAuthScreen();
   showPage(getPageFromHash());
+  initCloud();
   if (state.loadError) {
     showToast('Сохранённые данные повреждены: их копия сохранена, загружены настройки по умолчанию', 'error');
   } else if (!state.storageOk) {
