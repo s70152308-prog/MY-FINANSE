@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="description" content="MY FINANCE — личный финансовый менеджер: доходы, расходы, история и аналитика.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MY FINANCE">
+  <meta name="format-detection" content="telephone=no">
+  <title>MY FINANCE</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233b82f6'/%3E%3Cstop offset='1' stop-color='%231d4ed8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M18 44V22l14 14 14-14v22' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    try {
+      var savedData = JSON.parse(localStorage.getItem('myFinance.data.v1') || 'null');
+      if (savedData && savedData.settings && savedData.settings.theme === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- ===== Боковое меню (компьютер) ===== -->
+    <aside class="sidebar" aria-label="Главное меню">
+      <a href="#dashboard" class="brand">
+        <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V7l6 6 6-6v10"/></svg></span>
+        <span class="brand-text"><strong>MY FINANCE</strong><small>Личные финансы</small></span>
+      </a>
+
+      <nav class="side-nav">
+        <a href="#dashboard" class="nav-link" data-nav="dashboard"><i data-icon="home"></i><span>Главная</span></a>
+        <a href="#income" class="nav-link" data-nav="income"><i data-icon="trendingUp"></i><span>Доходы</span></a>
+        <a href="#expense" class="nav-link" data-nav="expense"><i data-icon="trendingDown"></i><span>Расходы</span></a>
+        <a href="#history" class="nav-link" data-nav="history"><i data-icon="history"></i><span>История</span></a>
+        <a href="#analytics" class="nav-link" data-nav="analytics"><i data-icon="chart"></i><span>Аналитика</span></a>
+        <a href="#settings" class="nav-link" data-nav="settings"><i data-icon="settings"></i><span>Настройки</span></a>
+      </nav>
+
+      <div class="sidebar-card">
+        <span class="sidebar-card-label">Текущий баланс</span>
+        <strong class="sidebar-card-value num" id="sidebarBalance">0</strong>
+        <div class="sidebar-quick">
+          <button type="button" class="btn btn-income btn-sm" data-action="quick-add" data-type="income"><i data-icon="plus"></i>Доход</button>
+          <button type="button" class="btn btn-expense btn-sm" data-action="quick-add" data-type="expense"><i data-icon="minus"></i>Расход</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <!-- ===== Верхняя панель ===== -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="logo logo-mobile" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V7l6 6 6-6v10"/></svg></span>
+          <div class="topbar-titles">
+            <span class="topbar-date" id="todayLabel"></span>
+            <h1 class="topbar-title" id="pageTitle">Главная</h1>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-income topbar-quick" data-action="quick-add" data-type="income" aria-label="Быстро добавить доход" title="Добавить доход"><i data-icon="plus"></i><span class="hide-sm">Доход</span></button>
+          <button type="button" class="btn btn-expense topbar-quick" data-action="quick-add" data-type="expense" aria-label="Быстро добавить расход" title="Добавить расход"><i data-icon="minus"></i><span class="hide-sm">Расход</span></button>
+          <button type="button" class="icon-btn" id="privacyBtn" data-action="toggle-privacy" aria-label="Скрыть суммы" title="Скрыть суммы"></button>
+          <button type="button" class="icon-btn" id="themeBtn" data-action="toggle-theme" aria-label="Сменить тему" title="Сменить тему"></button>
+        </div>
+      </header>
+
+      <main class="content" id="content">
+
+        <!-- ===== ГЛАВНАЯ ===== -->
+        <section class="page" id="page-dashboard" aria-label="Главная">
+          <div class="notice" id="dashNotice" hidden></div>
+
+          <div class="hero">
+            <div class="balance-card">
+              <div class="balance-top">
+                <div class="balance-brand">
+                  <span class="logo logo-sm" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V7l6 6 6-6v10"/></svg></span>
+                  MY FINANCE
+                </div>
+                <div class="balance-date" id="heroDate"></div>
+              </div>
+              <div class="balance-label">Общий баланс</div>
+              <div class="balance-value num" id="totalBalance">0</div>
+              <div class="balance-meta" id="totalCount"></div>
+              <div class="balance-actions">
+                <button type="button" class="btn btn-glass" data-action="quick-add" data-type="income"><i data-icon="plus"></i>Доход</button>
+                <button type="button" class="btn btn-glass" data-action="quick-add" data-type="expense"><i data-icon="minus"></i>Расход</button>
+              </div>
+            </div>
+
+            <div class="hero-stats">
+              <div class="card stat-card">
+                <div class="stat-icon income"><i data-icon="trendingUp"></i></div>
+                <div class="stat-body">
+                  <div class="stat-label">Все доходы</div>
+                  <div class="stat-value text-income num" id="totalIncome">0</div>
+                  <div class="stat-meta" id="totalIncomeMeta"></div>
+                </div>
+              </div>
+              <div class="card stat-card">
+                <div class="stat-icon expense"><i data-icon="trendingDown"></i></div>
+                <div class="stat-body">
+                  <div class="stat-label">Все расходы</div>
+                  <div class="stat-value text-expense num" id="totalExpense">0</div>
+                  <div class="stat-meta" id="totalExpenseMeta"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="period-grid" id="periodCards"></div>
+
+          <div class="dash-grid">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Доходы и расходы</h2>
+                  <p class="card-sub">Динамика за выбранный период</p>
+                </div>
+                <div class="segmented" id="dashRange">
+                  <button type="button" data-action="dash-range" data-value="7d">7 дней</button>
+                  <button type="button" data-action="dash-range" data-value="30d">30 дней</button>
+                  <button type="button" data-action="dash-range" data-value="12m">12 мес.</button>
+                </div>
+              </div>
+              <div class="chart-box tall"><canvas id="dashChart" aria-label="График доходов и расходов"></canvas><div class="chart-empty"></div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Последние операции</h2>
+                  <p class="card-sub">10 последних записей</p>
+                </div>
+                <a href="#history" class="link-btn">Вся история<i data-icon="chevronRight"></i></a>
+              </div>
+              <div class="tx-list" id="recentList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== ДОХОДЫ ===== -->
+        <section class="page" id="page-income" aria-label="Доходы">
+          <div class="page-grid">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Новый доход</h2>
+                  <p class="card-sub">Запишите поступление денег</p>
+                </div>
+                <div class="badge-icon income"><i data-icon="trendingUp"></i></div>
+              </div>
+              <form id="incomeForm" class="tx-form" data-type="income" novalidate></form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Категории доходов</h2>
+                  <p class="card-sub" id="incomeCatCount"></p>
+                </div>
+              </div>
+              <form class="cat-add-form" data-type="income" novalidate>
+                <div class="field" data-field="name">
+                  <div class="inline-input">
+                    <input name="name" class="input" type="text" maxlength="40" placeholder="Новая категория" autocomplete="off" aria-label="Название новой категории дохода">
+                    <button type="submit" class="btn btn-primary"><i data-icon="plus"></i><span class="hide-xs">Добавить</span></button>
+                  </div>
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+              </form>
+              <ul class="cat-list" id="incomeCatList"></ul>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Последние доходы</h2>
+                <p class="card-sub">За текущий месяц: <strong class="text-income num" id="incomeMonthTotal">0</strong></p>
+              </div>
+              <a href="#history" class="link-btn" data-action="open-history" data-type="income">Все доходы<i data-icon="chevronRight"></i></a>
+            </div>
+            <div class="tx-list" id="incomeRecent"></div>
+          </div>
+        </section>
+
+        <!-- ===== РАСХОДЫ ===== -->
+        <section class="page" id="page-expense" aria-label="Расходы">
+          <div class="page-grid">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Новый расход</h2>
+                  <p class="card-sub">Запишите, на что потрачены деньги</p>
+                </div>
+                <div class="badge-icon expense"><i data-icon="trendingDown"></i></div>
+              </div>
+              <form id="expenseForm" class="tx-form" data-type="expense" novalidate></form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Категории расходов</h2>
+                  <p class="card-sub" id="expenseCatCount"></p>
+                </div>
+              </div>
+              <form class="cat-add-form" data-type="expense" novalidate>
+                <div class="field" data-field="name">
+                  <div class="inline-input">
+                    <input name="name" class="input" type="text" maxlength="40" placeholder="Новая категория" autocomplete="off" aria-label="Название новой категории расхода">
+                    <button type="submit" class="btn btn-primary"><i data-icon="plus"></i><span class="hide-xs">Добавить</span></button>
+                  </div>
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+              </form>
+              <ul class="cat-list" id="expenseCatList"></ul>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Последние расходы</h2>
+                <p class="card-sub">За текущий месяц: <strong class="text-expense num" id="expenseMonthTotal">0</strong></p>
+              </div>
+              <a href="#history" class="link-btn" data-action="open-history" data-type="expense">Все расходы<i data-icon="chevronRight"></i></a>
+            </div>
+            <div class="tx-list" id="expenseRecent"></div>
+          </div>
+        </section>
+
+        <!-- ===== ИСТОРИЯ ===== -->
+        <section class="page" id="page-history" aria-label="История">
+          <div class="card filters">
+            <div class="filter-search">
+              <i data-icon="search"></i>
+              <input id="historySearch" class="input" type="search" placeholder="Поиск: комментарий, категория, сумма" autocomplete="off" aria-label="Поиск операций">
+            </div>
+            <div class="segmented filter-type" id="historyType">
+              <button type="button" data-action="history-type" data-value="all">Все</button>
+              <button type="button" data-action="history-type" data-value="income">Доходы</button>
+              <button type="button" data-action="history-type" data-value="expense">Расходы</button>
+            </div>
+            <label class="filter-field filter-category">
+              <span class="label">Категория</span>
+              <select id="historyCategory" class="input"></select>
+            </label>
+            <label class="filter-field">
+              <span class="label">С даты</span>
+              <input id="historyFrom" class="input" type="date" min="1900-01-01" max="2199-12-31">
+            </label>
+            <label class="filter-field">
+              <span class="label">По дату</span>
+              <input id="historyTo" class="input" type="date" min="1900-01-01" max="2199-12-31">
+            </label>
+            <button type="button" class="btn btn-ghost filter-reset" id="historyResetBtn" data-action="history-reset"><i data-icon="refresh"></i>Сбросить</button>
+          </div>
+
+          <div class="summary-row" id="historySummary"></div>
+
+          <div class="card">
+            <div id="historyList"></div>
+            <button type="button" class="btn btn-ghost btn-block more-btn" id="historyMoreBtn" data-action="history-more" hidden>Показать ещё</button>
+          </div>
+        </section>
+
+        <!-- ===== АНАЛИТИКА ===== -->
+        <section class="page" id="page-analytics" aria-label="Аналитика">
+          <div class="card period-picker">
+            <div class="chip-scroll" id="analyticsPeriods"></div>
+            <div class="custom-range" id="customRange" hidden>
+              <label class="filter-field"><span class="label">Начало периода</span><input type="date" class="input" id="customFrom" min="1900-01-01" max="2199-12-31"></label>
+              <label class="filter-field"><span class="label">Конец периода</span><input type="date" class="input" id="customTo" min="1900-01-01" max="2199-12-31"></label>
+            </div>
+            <div class="range-info"><i data-icon="calendar"></i><span id="analyticsRangeLabel"></span></div>
+            <div class="field-error" id="analyticsError"></div>
+          </div>
+
+          <div class="notice" id="analyticsNotice" hidden></div>
+
+          <div class="kpi-grid" id="analyticsKpis"></div>
+
+          <div class="chart-grid">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Доходы против расходов</h2>
+                  <p class="card-sub" id="ieCaption"></p>
+                </div>
+              </div>
+              <div class="chart-box tall"><canvas id="chartIE" aria-label="Доходы против расходов"></canvas><div class="chart-empty"></div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Изменение баланса</h2>
+                  <p class="card-sub" id="balanceCaption"></p>
+                </div>
+              </div>
+              <div class="chart-box tall"><canvas id="chartBalance" aria-label="Изменение баланса"></canvas><div class="chart-empty"></div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Доходы по категориям</h2>
+                  <p class="card-sub">Откуда приходят деньги</p>
+                </div>
+              </div>
+              <div class="chart-box donut">
+                <canvas id="chartIncCats" aria-label="Доходы по категориям"></canvas>
+                <div class="donut-center"><span>Всего</span><strong class="num" id="incCatsTotal"></strong></div>
+                <div class="chart-empty"></div>
+              </div>
+              <ul class="breakdown" id="incCatsList"></ul>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Расходы по категориям</h2>
+                  <p class="card-sub">Куда уходят деньги</p>
+                </div>
+              </div>
+              <div class="chart-box donut">
+                <canvas id="chartExpCats" aria-label="Расходы по категориям"></canvas>
+                <div class="donut-center"><span>Всего</span><strong class="num" id="expCatsTotal"></strong></div>
+                <div class="chart-empty"></div>
+              </div>
+              <ul class="breakdown" id="expCatsList"></ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== НАСТРОЙКИ ===== -->
+        <section class="page" id="page-settings" aria-label="Настройки">
+          <div class="settings-grid">
+            <div class="card">
+              <div class="card-head"><div><h2 class="card-title">Оформление</h2><p class="card-sub">Внешний вид приложения</p></div></div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Тема</div>
+                  <div class="setting-desc">Тёмная или светлая</div>
+                </div>
+                <div class="segmented" id="themeSeg">
+                  <button type="button" data-action="set-theme" data-value="dark"><i data-icon="moon"></i>Тёмная</button>
+                  <button type="button" data-action="set-theme" data-value="light"><i data-icon="sun"></i>Светлая</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Скрывать суммы</div>
+                  <div class="setting-desc">Вместо цифр показываются точки</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="privacySwitch" aria-label="Скрывать суммы"><span class="switch-track"></span></label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><div><h2 class="card-title">Валюта</h2><p class="card-sub">Основная валюта и курсы</p></div></div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Основная валюта</div>
+                  <div class="setting-desc">В ней считаются баланс и статистика</div>
+                </div>
+                <div class="segmented" id="currencySeg">
+                  <button type="button" data-action="set-currency" data-value="TJS">TJS</button>
+                  <button type="button" data-action="set-currency" data-value="USD">USD</button>
+                  <button type="button" data-action="set-currency" data-value="CNY">CNY</button>
+                </div>
+              </div>
+              <form id="ratesForm" class="rates-form" novalidate>
+                <div class="setting-title">Курсы конвертации</div>
+                <p class="setting-desc">Сколько сомони стоит 1 единица валюты. Пока курс не задан, операции в этой валюте не пересчитываются и не входят в итоги в другой валюте.</p>
+                <div class="field" data-field="USD">
+                  <div class="rate-row">
+                    <label for="rateUSD">1 USD =</label>
+                    <input id="rateUSD" name="USD" class="input" type="text" inputmode="decimal" data-numeric="true" placeholder="не задан" autocomplete="off">
+                    <span>TJS</span>
+                  </div>
+                  <div class="field-error" data-error-for="USD"></div>
+                </div>
+                <div class="field" data-field="CNY">
+                  <div class="rate-row">
+                    <label for="rateCNY">1 CNY =</label>
+                    <input id="rateCNY" name="CNY" class="input" type="text" inputmode="decimal" data-numeric="true" placeholder="не задан" autocomplete="off">
+                    <span>TJS</span>
+                  </div>
+                  <div class="field-error" data-error-for="CNY"></div>
+                </div>
+                <p class="rate-hint" id="rateHint"></p>
+                <button type="submit" class="btn btn-primary"><i data-icon="check"></i>Сохранить курсы</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><div><h2 class="card-title">Резервное копирование</h2><p class="card-sub">Экспорт и импорт данных</p></div></div>
+              <div class="backup-actions">
+                <button type="button" class="action-tile" data-action="export-json">
+                  <span class="action-icon primary"><i data-icon="download"></i></span>
+                  <span class="action-text"><strong>Экспорт в JSON</strong><small>Полная копия всех данных</small></span>
+                </button>
+                <button type="button" class="action-tile" data-action="import-json">
+                  <span class="action-icon warning"><i data-icon="upload"></i></span>
+                  <span class="action-text"><strong>Импорт из JSON</strong><small>Заменит текущие данные</small></span>
+                </button>
+                <button type="button" class="action-tile" data-action="export-csv">
+                  <span class="action-icon income"><i data-icon="file"></i></span>
+                  <span class="action-text"><strong>Экспорт в CSV</strong><small>Операции для Excel</small></span>
+                </button>
+              </div>
+              <input type="file" id="importFile" accept="application/json,.json" hidden>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><div><h2 class="card-title">Данные</h2><p class="card-sub">Хранятся в этом браузере</p></div></div>
+              <div class="data-stats" id="dataStats"></div>
+              <p class="setting-desc">Данные сохраняются автоматически в LocalStorage этого браузера на этом устройстве. Чтобы перенести их на другое устройство, сделайте экспорт в JSON и импортируйте файл там.</p>
+              <button type="button" class="btn btn-danger-ghost" data-action="clear-data"><i data-icon="trash"></i>Удалить все данные</button>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- ===== Нижняя навигация (телефон) ===== -->
+    <nav class="bottom-nav" aria-label="Навигация">
+      <a href="#dashboard" class="bnav-link" data-nav="dashboard"><span class="bnav-icon"><i data-icon="home"></i></span><span>Главная</span></a>
+      <a href="#income" class="bnav-link" data-nav="income"><span class="bnav-icon"><i data-icon="trendingUp"></i></span><span>Доходы</span></a>
+      <a href="#expense" class="bnav-link" data-nav="expense"><span class="bnav-icon"><i data-icon="trendingDown"></i></span><span>Расходы</span></a>
+      <a href="#history" class="bnav-link" data-nav="history"><span class="bnav-icon"><i data-icon="history"></i></span><span>История</span></a>
+      <a href="#analytics" class="bnav-link" data-nav="analytics"><span class="bnav-icon"><i data-icon="chart"></i></span><span>Аналитика</span></a>
+      <a href="#settings" class="bnav-link" data-nav="settings"><span class="bnav-icon"><i data-icon="settings"></i></span><span>Настройки</span></a>
+    </nav>
+  </div>
+
+  <!-- ===== Модальное окно операции ===== -->
+  <div class="modal" id="txModal" hidden>
+    <div class="modal-overlay" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="txModalTitle">
+      <div class="modal-handle"></div>
+      <div class="modal-head">
+        <h2 class="modal-title" id="txModalTitle">Новая операция</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><i data-icon="x"></i></button>
+      </div>
+      <div class="segmented segmented-type" id="txModalType">
+        <button type="button" data-action="modal-type" data-type="income"><i data-icon="trendingUp"></i>Доход</button>
+        <button type="button" data-action="modal-type" data-type="expense"><i data-icon="trendingDown"></i>Расход</button>
+      </div>
+      <form id="txModalForm" class="tx-form" data-type="income" novalidate></form>
+    </div>
+  </div>
+
+  <!-- ===== Подтверждение ===== -->
+  <div class="modal modal-sm" id="confirmModal" hidden>
+    <div class="modal-overlay" data-close></div>
+    <div class="modal-panel" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+      <div class="modal-handle"></div>
+      <div class="confirm-icon"><i data-icon="alert"></i></div>
+      <h2 class="modal-title center" id="confirmTitle">Подтверждение</h2>
+      <p class="confirm-message" id="confirmMessage"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Отмена</button>
+        <button type="button" class="btn btn-primary" id="confirmOk">Подтвердить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Ввод текста ===== -->
+  <div class="modal modal-sm" id="promptModal" hidden>
+    <div class="modal-overlay" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="promptTitle">
+      <div class="modal-handle"></div>
+      <h2 class="modal-title" id="promptTitle">Введите значение</h2>
+      <form id="promptForm" novalidate>
+        <div class="field">
+          <label class="label" for="promptInput" id="promptLabel">Название</label>
+          <input id="promptInput" class="input" type="text" maxlength="40" autocomplete="off">
+          <div class="field-error" id="promptError"></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close>Отмена</button>
+          <button type="submit" class="btn btn-primary" id="promptOk">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
